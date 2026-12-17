@@ -3,95 +3,185 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ビンゴ抽選機</title>
+<title>BINGO — ネオン抽選機</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tilt+Neon&family=Monoton&family=Bebas+Neue&family=M+PLUS+1p:wght@500;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #14121f;
-    --panel: #1f1c2e;
-    --text: #f4f1ff;
-    --muted: #9a94b8;
-    --accent: #ffcc33;
-    --danger: #ff5a6e;
+    --pink: #ff2d95; --cyan: #00e5ff; --yellow: #ffcc4d; --green: #18ff6d; --red: #ff4d4d; --white: #f4f0ff;
+    --bg: #0a070e;
+    --nc: var(--cyan);   /* 現在の数字の色（列ごとに変わる） */
+    --glow: 1;           /* 数字の光り具合（JSで変化） */
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; min-height: 100%; }
   body {
-    background: radial-gradient(ellipse at 50% 0%, #2b2545 0%, var(--bg) 70%);
-    color: var(--text);
-    font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif;
-    display: flex; flex-direction: column; align-items: center;
-    min-height: 100vh;
+    color: #fff; font-family: "Bebas Neue", "M PLUS 1p", sans-serif;
+    background:
+      radial-gradient(ellipse at 60% 35%, rgba(255, 45, 149, .16), transparent 60%),
+      radial-gradient(ellipse at 15% 95%, rgba(0, 229, 255, .10), transparent 50%),
+      var(--bg);
+    min-height: 100vh; overflow-x: hidden; position: relative;
   }
-  header {
-    width: 100%; display: flex; align-items: center; justify-content: space-between;
-    padding: 14px 20px;
+  /* レンガの壁 */
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .55;
+    background:
+      linear-gradient(#0a070e 2px, transparent 2px) 0 0 / 80px 40px,
+      linear-gradient(90deg, #0a070e 2px, transparent 2px) 0 0 / 80px 80px,
+      linear-gradient(90deg, #0a070e 2px, transparent 2px) 40px 40px / 80px 80px,
+      #15101c;
+    -webkit-mask: radial-gradient(ellipse at 50% 40%, #000 30%, rgba(0,0,0,.35) 90%);
+            mask: radial-gradient(ellipse at 50% 40%, #000 30%, rgba(0,0,0,.35) 90%);
   }
-  h1 { margin: 0; font-size: 20px; letter-spacing: .1em; font-weight: 800; }
-  .count { color: var(--muted); font-size: 14px; margin-left: 12px; font-weight: 400; }
+  .wrap { position: relative; z-index: 1; width: min(1240px, 100%); margin: 0 auto; padding: 22px clamp(14px, 3vw, 44px) 40px; }
+
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .logo {
+    font-family: "Monoton", cursive; font-size: clamp(40px, 6vw, 76px); line-height: 1; color: #ffd6f1; letter-spacing: .05em;
+    text-shadow: 0 0 6px var(--pink), 0 0 18px var(--pink), 0 0 40px var(--pink), 0 0 80px var(--pink);
+    animation: buzz 7s infinite;
+  }
+  @keyframes buzz { 0%, 91%, 93%, 96%, 100% { opacity: 1 } 92%, 95% { opacity: .35 } }
+  .count { margin-top: 10px; font-size: clamp(20px, 2.2vw, 30px); letter-spacing: .12em; color: #b9fbff; text-shadow: 0 0 10px var(--cyan); }
   .reset {
-    background: transparent; color: var(--danger); border: 1.5px solid var(--danger);
-    border-radius: 999px; padding: 8px 18px; font-size: 14px; font-weight: 700; cursor: pointer;
+    font: inherit; font-size: 22px; letter-spacing: .2em; color: #ff8a8a; background: transparent; cursor: pointer;
+    border: 2px solid var(--red); border-radius: 10px; padding: 6px 16px 3px;
+    box-shadow: 0 0 12px var(--red), inset 0 0 10px rgba(255, 77, 77, .45); text-shadow: 0 0 8px var(--red);
+    transition: background .2s, color .2s;
   }
-  .reset:hover { background: var(--danger); color: #fff; }
+  .reset:hover { background: var(--red); color: #1a0508; text-shadow: none; }
 
-  #stage { width: min(1100px, 96vw); height: min(58vh, 560px); display: block; }
-
-  .draw {
-    margin-top: 10px;
-    font-size: 28px; font-weight: 900; letter-spacing: .2em;
-    padding: 18px 64px; border-radius: 999px; border: none; cursor: pointer;
-    color: #2a1a00; background: linear-gradient(180deg, #ffe27a, #ffb800);
-    box-shadow: 0 6px 0 #b37a00, 0 12px 30px rgba(255, 184, 0, .35);
-    transition: transform .08s, box-shadow .08s, filter .2s;
+  /* ステージ：左にガラガラ、右に電飾の看板 */
+  .stage {
+    position: relative; margin-top: 8px;
+    display: grid; grid-template-columns: 2fr 3fr; gap: 3vw; align-items: center;
+    height: clamp(340px, 50vh, 500px);
   }
-  .draw:active:not(:disabled) { transform: translateY(5px); box-shadow: 0 1px 0 #b37a00, 0 4px 14px rgba(255, 184, 0, .3); }
-  .draw:disabled { filter: grayscale(.8) brightness(.7); cursor: default; }
+  .drum-slot { height: 100%; }
+  #fx { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); pointer-events: none; z-index: 3; }
 
-  .history {
-    width: min(1100px, 96vw);
-    display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
-    padding: 22px 10px 40px;
+  .marquee {
+    position: relative; height: 88%; border-radius: 28px; background: #14070f;
+    box-shadow: 0 0 0 14px #2a0f1f, 0 0 0 16px var(--yellow), 0 0 50px rgba(255, 204, 77, .35), inset 0 0 80px rgba(255, 45, 149, .22);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: visible;
   }
+  .bulbs, .bulbs2 {
+    position: absolute; inset: -13px; border-radius: 36px; padding: 12px; pointer-events: none;
+    background: radial-gradient(circle, #fff6c9 0 3.5px, var(--yellow) 4.5px, transparent 7.5px) 0 0 / 30px 30px;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+    filter: drop-shadow(0 0 5px var(--yellow));
+  }
+  .bulbs2 { background-position: 15px 15px; }
+  .bulbs { animation: blinkA 1.2s steps(1) infinite; }
+  .bulbs2 { animation: blinkB 1.2s steps(1) infinite; }
+  .marquee.fast .bulbs, .marquee.fast .bulbs2 { animation-duration: .16s; }
+  @keyframes blinkA { 0% { opacity: 1 } 50% { opacity: .25 } }
+  @keyframes blinkB { 0% { opacity: .25 } 50% { opacity: 1 } }
+
+  .letter {
+    font-family: "Tilt Neon", sans-serif; font-size: clamp(28px, 3.4vw, 46px); line-height: 1; height: 1em;
+    color: #fff; text-shadow: 0 0 8px var(--nc), 0 0 24px var(--nc);
+  }
+  .num {
+    font-family: "Tilt Neon", sans-serif; font-size: clamp(150px, 21vw, 300px); line-height: 1.05; white-space: nowrap;
+    color: color-mix(in srgb, #fff 82%, var(--nc));
+    text-shadow:
+      0 0 calc(8px * var(--glow)) var(--nc), 0 0 calc(24px * var(--glow)) var(--nc),
+      0 0 calc(60px * var(--glow)) var(--nc), 0 0 calc(120px * var(--glow)) var(--nc);
+  }
+  .num span { display: inline-block; }
+  .num.empty { color: rgba(255, 255, 255, .12); text-shadow: none; }
+  .lucky { font-size: clamp(18px, 2vw, 26px); letter-spacing: .5em; color: var(--yellow); text-shadow: 0 0 10px #ffaa00; padding-left: .5em; }
+
+  .controls { display: flex; flex-direction: column; align-items: center; margin-top: 30px; }
+  .spin {
+    font: inherit; font-size: clamp(44px, 5vw, 60px); letter-spacing: .18em; color: #fff; cursor: pointer;
+    padding: 12px 70px 8px 82px; border: none; border-radius: 999px;
+    background: linear-gradient(#ff3b6b, #c4003a);
+    box-shadow: 0 0 0 4px #ffd0dc, 0 0 30px #ff2d6b, 0 0 70px rgba(255, 45, 107, .55), inset 0 -8px 0 rgba(0, 0, 0, .25);
+    transition: transform .08s, filter .3s, box-shadow .3s;
+  }
+  .spin small { font-family: "M PLUS 1p", sans-serif; font-weight: 800; font-size: .34em; letter-spacing: .3em; vertical-align: middle; margin-left: 8px; }
+  .spin:hover:not(:disabled) { filter: brightness(1.12); }
+  .spin:active:not(:disabled) { transform: translateY(3px) scale(.98); }
+  .spin:disabled { cursor: default; filter: saturate(.25) brightness(.55); box-shadow: 0 0 0 4px #5a4650; }
+  .hint { margin-top: 14px; font-family: "M PLUS 1p", sans-serif; font-size: 12px; letter-spacing: .2em; color: #6f6480; }
+
+  .hl { margin-top: 18px; text-align: center; font-size: 20px; letter-spacing: .4em; color: #8a7c9b; }
+  .history { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 14px; }
   .chip {
-    width: 46px; height: 46px; border-radius: 50%;
-    display: flex; align-items: center; justify-content: center;
-    font-weight: 800; font-size: 18px; color: #1a1a1a;
-    background: radial-gradient(circle at 35% 30%, #fff 0 18%, var(--c) 60%, var(--cd) 100%);
-    box-shadow: 0 3px 8px rgba(0, 0, 0, .4);
+    width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; padding-top: 4px;
+    font-size: 30px; color: var(--c); border: 3px solid var(--c); background: rgba(0, 0, 0, .5);
+    box-shadow: 0 0 10px var(--c), inset 0 0 10px var(--c); text-shadow: 0 0 10px var(--c);
   }
-  .chip.latest { outline: 3px solid var(--accent); outline-offset: 3px; }
-  .chip.new { animation: pop .5s cubic-bezier(.2, 1.9, .4, 1) both; }
-  @keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
-  .empty { color: var(--muted); font-size: 14px; }
+  .chip.latest { background: var(--c); color: var(--bg); text-shadow: none; box-shadow: 0 0 24px var(--c); }
+  .chip.new { animation: ignite .9s both; }
+  @keyframes ignite {
+    0% { opacity: 0; transform: scale(.4) } 15% { opacity: 1; transform: scale(1.15) } 25% { opacity: .2 }
+    35% { opacity: 1 } 45% { opacity: .4 } 55%, 100% { opacity: 1; transform: scale(1) }
+  }
+  .empty-msg { font-family: "M PLUS 1p", sans-serif; font-size: 13px; letter-spacing: .15em; color: #6f6480; }
 
   dialog {
-    border: none; border-radius: 16px; padding: 28px 28px 22px;
-    background: var(--panel); color: var(--text); max-width: 90vw;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
+    border: 2px solid var(--red); border-radius: 18px; padding: 30px 30px 24px; max-width: min(440px, 90vw);
+    background: #140a12; color: #fff; font-family: "M PLUS 1p", sans-serif;
+    box-shadow: 0 0 20px var(--red), 0 0 60px rgba(255, 77, 77, .35), inset 0 0 20px rgba(255, 77, 77, .2);
   }
-  dialog::backdrop { background: rgba(0, 0, 0, .6); }
-  dialog p { margin: 0 0 22px; font-size: 16px; line-height: 1.7; }
-  .actions { display: flex; gap: 10px; justify-content: flex-end; }
-  .actions button { border-radius: 999px; padding: 9px 20px; font-size: 15px; font-weight: 700; cursor: pointer; border: none; }
-  .btn-cancel { background: #3a3550; color: var(--text); }
-  .btn-ok { background: var(--danger); color: #fff; }
+  dialog::backdrop { background: rgba(5, 2, 8, .75); backdrop-filter: blur(3px); }
+  dialog h2 { margin: 0 0 10px; font-family: "Bebas Neue"; font-weight: 400; font-size: 34px; letter-spacing: .15em; color: #ff9a9a; text-shadow: 0 0 10px var(--red); }
+  dialog p { margin: 0 0 24px; font-size: 15px; line-height: 1.8; color: #d9cfe6; }
+  .actions { display: flex; gap: 12px; justify-content: flex-end; }
+  .actions button { font-family: "M PLUS 1p"; font-weight: 800; font-size: 15px; border-radius: 999px; padding: 10px 22px; cursor: pointer; }
+  .btn-cancel { background: transparent; color: #d9cfe6; border: 1.5px solid #5a4d6b; }
+  .btn-ok { background: var(--red); color: #1a0508; border: none; box-shadow: 0 0 16px var(--red); }
 
-  footer { margin-top: auto; padding: 10px; font-size: 11px; color: var(--muted); }
+  footer { position: relative; z-index: 1; text-align: center; padding: 10px 0 18px; font-family: "M PLUS 1p"; font-size: 11px; color: #5d536b; }
   footer a { color: inherit; }
+
+  @media (max-width: 820px) {
+    .stage { grid-template-columns: 1fr; grid-template-rows: 230px auto; height: auto; gap: 34px; }
+    .marquee { height: 300px; margin: 0 14px; }
+    .spin { padding: 10px 50px 6px 62px; }
+    .chip { width: 48px; height: 48px; font-size: 24px; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>BINGO<span class="count" id="count"></span></h1>
-  <button class="reset" id="reset" type="button">リセット</button>
-</header>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="logo">BINGO</div>
+      <div class="count" id="count">BALL 0 / 75</div>
+    </div>
+    <button class="reset" id="reset" type="button">RESET</button>
+  </header>
 
-<canvas id="stage"></canvas>
-<button class="draw" id="draw" type="button">抽選</button>
-<div class="history" id="history"></div>
+  <div class="stage" id="stage">
+    <div class="drum-slot" id="drumSlot"></div>
+    <div class="marquee" id="marquee">
+      <div class="bulbs"></div><div class="bulbs2"></div>
+      <div class="letter" id="letter"></div>
+      <div class="num" id="num"></div>
+      <div class="lucky" id="lucky">★ LUCKY NUMBER ★</div>
+    </div>
+    <canvas id="fx"></canvas>
+  </div>
+
+  <div class="controls">
+    <button class="spin" id="spin" type="button">SPIN<small>抽選</small></button>
+    <div class="hint">SPACE / ENTER でも抽選できます</div>
+  </div>
+
+  <div class="hl">— HISTORY —</div>
+  <div class="history" id="history"></div>
+</div>
 
 <dialog id="confirm">
-  <p>抽選結果をすべて消去して、最初からやり直しますか？<br>この操作は取り消せません。</p>
+  <h2>RESET?</h2>
+  <p>これまでの抽選結果をすべて消去して、最初からやり直します。<br>この操作は取り消せません。</p>
   <div class="actions">
     <button class="btn-cancel" id="cancel" type="button">キャンセル</button>
     <button class="btn-ok" id="ok" type="button">リセットする</button>
@@ -113,14 +203,12 @@ J.lerp = (a, b, t) => a + (b - a) * t;
 J.smooth = (a, b, x) => { const t = J.clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 J.TAU = Math.PI * 2;
 J.E = {
-  inQuad: x => { x = J.clamp(x); return x * x; },
   outQuad: x => { x = J.clamp(x); return 1 - (1 - x) * (1 - x); },
   outCubic: x => { x = J.clamp(x); return 1 - Math.pow(1 - x, 3); },
   inOutCubic: x => { x = J.clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; },
   outExpo: x => { x = J.clamp(x); return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x); },
   inExpo: x => { x = J.clamp(x); return x <= 0 ? 0 : Math.pow(2, 10 * x - 10); },
   outBack: (x, s = 1.9) => { x = J.clamp(x); const c = s + 1; return 1 + c * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2); },
-  outElastic: x => { x = J.clamp(x); if (x === 0 || x === 1) return x; return Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * (J.TAU / 3)) + 1; },
 };
 J.h = function (a, b, c, d, e) {
   let h = 0x9e3779b9 ^ (a | 0);
@@ -171,10 +259,8 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify({ drawn })); }
   catch (e) { console.warn('状態を保存できませんでした', e); }
 }
-
 function remaining() {
-  const used = new Set(drawn);
-  const out = [];
+  const used = new Set(drawn), out = [];
   for (let n = 1; n <= MAX; n++) if (!used.has(n)) out.push(n);
   return out;
 }
@@ -189,40 +275,55 @@ function pickNumber() {
   return rest[v % rest.length];
 }
 
-/* B:1-15 I:16-30 N:31-45 G:46-60 O:61-75 の色 */
-const COLS = [
-  ['#4da3ff', '#1f5fb8'], ['#ff5a6e', '#b3213a'], ['#f2f2f7', '#9b9bb0'], ['#3ddc84', '#16884a'], ['#ffd23f', '#c48d00'],
-];
-const colOf = n => COLS[Math.min(4, Math.floor((n - 1) / 15))];
-const letterOf = n => 'BINGO'[Math.min(4, Math.floor((n - 1) / 15))];
+/* B:シアン I:ピンク N:白 G:グリーン O:イエロー */
+const NEON = ['#00e5ff', '#ff2d95', '#f4f0ff', '#18ff6d', '#ffcc4d'];
+const colIdx = n => Math.min(4, Math.floor((n - 1) / 15));
+const colorOf = n => NEON[colIdx(n)];
+const letterOf = n => 'BINGO'[colIdx(n)];
 
 /* ============================================================
    DOM
    ============================================================ */
 const $ = id => document.getElementById(id);
-const drawBtn = $('draw'), historyEl = $('history'), countEl = $('count'), dlg = $('confirm');
+const spinBtn = $('spin'), historyEl = $('history'), countEl = $('count'), dlg = $('confirm');
+const marquee = $('marquee'), numEl = $('num'), letterEl = $('letter'), luckyEl = $('lucky');
 
 function renderHistory(newest) {
   historyEl.innerHTML = '';
-  if (!drawn.length) {
-    historyEl.innerHTML = '<span class="empty">まだ数字は出ていません</span>';
-  }
+  if (!drawn.length) historyEl.innerHTML = '<span class="empty-msg">まだ数字は出ていません</span>';
   drawn.forEach((n, i) => {
     const d = document.createElement('div');
-    const [c, cd] = colOf(n);
     d.className = 'chip' + (i === drawn.length - 1 ? ' latest' : '') + (n === newest ? ' new' : '');
-    d.style.setProperty('--c', c);
-    d.style.setProperty('--cd', cd);
+    d.style.setProperty('--c', colorOf(n));
     d.textContent = n;
-    d.title = letterOf(n) + '-' + n;
+    d.title = `${i + 1}球目: ${letterOf(n)}-${n}`;
     historyEl.appendChild(d);
   });
-  countEl.textContent = `${drawn.length} / ${MAX}`;
-  drawBtn.disabled = !!anim || drawn.length >= MAX;
-  drawBtn.textContent = drawn.length >= MAX ? '全て出ました' : '抽選';
+  countEl.textContent = `BALL ${drawn.length} / ${MAX}`;
+  spinBtn.disabled = !!anim || drawn.length >= MAX;
+  spinBtn.innerHTML = drawn.length >= MAX ? 'COMPLETE<small>全て出ました</small>' : 'SPIN<small>抽選</small>';
 }
 
-drawBtn.addEventListener('click', startDraw);
+/* 看板の表示。digitVis は桁ごとの表示 (0..1)、chars で差し替え文字を指定 */
+let shownKey = '';
+function setMarquee(n, opt = {}) {
+  const chars = opt.chars || (n == null ? ['?'] : String(n).split(''));
+  const key = chars.join('') + '|' + (n ?? '');
+  if (key !== shownKey) {
+    numEl.innerHTML = chars.map(c => `<span>${c}</span>`).join('');
+    shownKey = key;
+  }
+  numEl.classList.toggle('empty', n == null);
+  const vis = opt.vis || [];
+  [...numEl.children].forEach((s, i) => { s.style.opacity = vis[i] ?? 1; });
+  if (n != null) marquee.style.setProperty('--nc', colorOf(n));
+  letterEl.textContent = n == null ? '' : letterOf(n);
+  letterEl.style.opacity = opt.letter ?? 1;
+  luckyEl.style.opacity = opt.lucky ?? 1;
+  marquee.style.setProperty('--glow', (opt.glow ?? 1).toFixed(3));
+}
+
+spinBtn.addEventListener('click', startDraw);
 document.addEventListener('keydown', e => {
   if ((e.code === 'Space' || e.code === 'Enter') && !dlg.open && !(document.activeElement instanceof HTMLButtonElement)) {
     e.preventDefault(); startDraw();
@@ -233,6 +334,7 @@ $('cancel').addEventListener('click', () => dlg.close());
 $('ok').addEventListener('click', () => {
   dlg.close();
   anim = null;
+  marquee.classList.remove('fast');
   drawn = [];
   save();
   renderHistory();
@@ -241,7 +343,8 @@ $('ok').addEventListener('click', () => {
 /* ============================================================
    演出（canvas）
    ============================================================ */
-const cv = $('stage'), ctx = cv.getContext('2d');
+const stageEl = $('stage'), slot = $('drumSlot'), cv = $('fx'), ctx = cv.getContext('2d');
+const PAD = 40;
 let W = 0, H = 0, DPR = 1;
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -252,9 +355,9 @@ function resize() {
 window.addEventListener('resize', resize);
 
 /* タイムライン（秒） */
-const T = { exit: 0.35, spinStart: 0.15, spinEnd: 2.9, dropEnd: 3.6, flyEnd: 4.4, burstEnd: 5.3 };
-let anim = null;   // { t0, num, prev, seed }
-let drumAngle = 0; // 停止中の角度（次回はここから回す）
+const T = { off: 0.35, spinStart: 0.2, spinEnd: 2.9, dropEnd: 3.45, flyEnd: 4.05, revealEnd: 4.75, end: 5.6 };
+let anim = null;
+let drumAngle = 0;
 
 function startDraw() {
   if (anim || drawn.length >= MAX) return;
@@ -262,45 +365,40 @@ function startDraw() {
   if (num == null) return;
   const prev = drawn.length ? drawn[drawn.length - 1] : null;
   drawn.push(num);
-  save();                                      // 先に保存（演出中に更新しても状態は残る）
+  save();                                   // 先に保存（演出中に再読み込みしても結果は残る）
   anim = { t0: performance.now(), num, prev, seed: num * 131 + drawn.length, base: drumAngle };
-  drawBtn.disabled = true;
+  spinBtn.disabled = true;
 }
 
+/* 各要素の位置（canvas 座標） */
 function layout() {
-  const wide = W / H > 1.15;
-  if (wide) {
-    const R = Math.min(H * 0.3, W * 0.17);
-    return { cx: W * 0.3, cy: H * 0.42, R, floor: H * 0.94, bx: W * 0.7, by: H * 0.5, BR: Math.min(H * 0.36, W * 0.2) };
-  }
-  const R = Math.min(H * 0.17, W * 0.26);
-  return { cx: W * 0.42, cy: H * 0.24, R, floor: H * 0.5, bx: W * 0.5, by: H * 0.75, BR: Math.min(H * 0.2, W * 0.36) };
+  const c = cv.getBoundingClientRect(), s = slot.getBoundingClientRect(), m = marquee.getBoundingClientRect();
+  const sw = s.width, sh = s.height;
+  // ドラム上端〜台の床（高さ 3.05R）が枠に収まるように
+  const R = Math.min(sw * 0.36, sh * 0.32);
+  const cx = s.left - c.left + sw * 0.5, cy = s.top - c.top + (sh - R * 3.05) / 2 + R;
+  return {
+    cx, cy, R, floor: cy + R * 2.05,
+    mx: m.left - c.left + m.width / 2, my: m.top - c.top + m.height / 2, mw: m.width, mh: m.height,
+  };
 }
 
-/* 光沢のある玉 */
-function ball(x, y, r, n, opt = {}) {
-  if (r <= 0.5) return;
-  const [c, cd] = n ? colOf(n) : ['#8a84a8', '#4b4664'];
+/* ネオン管の線：太い光 + 芯 */
+function neon(path, color, width, k = 1) {
   ctx.save();
-  ctx.globalAlpha = opt.alpha ?? 1;
-  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.05, x, y, r);
-  g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, c); g.addColorStop(1, cd);
-  ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(x, y, r, 0, J.TAU); ctx.fill();
-  if (opt.label != null) {
-    ctx.fillStyle = 'rgba(255,255,255,.95)';
-    ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, J.TAU); ctx.fill();
-    ctx.fillStyle = '#1b1830';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const s = String(opt.label);
-    ctx.font = `900 ${r * (s.length > 1 ? 0.62 : 0.72)}px "Hiragino Sans","Noto Sans JP","Meiryo",sans-serif`;
-    ctx.fillText(s, x, y + r * 0.06);
-    if (opt.letter) {
-      ctx.font = `800 ${r * 0.18}px sans-serif`;
-      ctx.fillStyle = cd;
-      ctx.fillText(opt.letter, x, y - r * 0.42);
-    }
-  }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.globalAlpha = 0.22 * k; ctx.strokeStyle = color; ctx.lineWidth = width * 3.2; path(); ctx.stroke();
+  ctx.globalAlpha = 0.45 * k; ctx.lineWidth = width * 1.8; path(); ctx.stroke();
+  ctx.globalAlpha = 1 * k; ctx.lineWidth = width; ctx.shadowColor = color; ctx.shadowBlur = 14 * k; path(); ctx.stroke();
+  ctx.shadowBlur = 0; ctx.globalAlpha = 0.85 * k; ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, width * 0.35); path(); ctx.stroke();
+  ctx.restore();
+}
+function ring(x, y, r, color, k = 1) {
+  ctx.save();
+  ctx.globalAlpha = 0.3 * k; ctx.strokeStyle = color; ctx.lineWidth = r * 0.55;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, J.TAU); ctx.stroke();
+  ctx.globalAlpha = k; ctx.lineWidth = r * 0.22;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, J.TAU); ctx.stroke();
   ctx.restore();
 }
 
@@ -308,77 +406,103 @@ function ball(x, y, r, n, opt = {}) {
 function pilePositions(N, Ri, br) {
   const out = [];
   for (let row = 0; out.length < N && row < 40; row++) {
-    const y = Ri - br - row * br * 1.72;
+    const y = Ri - br - row * br * 1.8;
     if (y < -Ri + br) break;
     const half = Math.sqrt(Math.max(0, (Ri - br) ** 2 - y * y));
-    const k = Math.max(1, Math.floor((half * 2) / (br * 2.02)) + 1);
+    const k = Math.max(1, Math.floor((half * 2) / (br * 2.1)) + 1);
     const step = k > 1 ? (half * 2) / (k - 1) : 0;
     for (let i = 0; i < k && out.length < N; i++) out.push([-half + i * step + (row % 2 ? br * 0.3 : 0), y]);
   }
   return out;
 }
 
-function drawDrum(L, angle, speed, t, hideNum) {
+function drawDrum(L, angle, speed, t, hideNum, power) {
   const { cx, cy, R, floor } = L;
+  // ネオン管らしいちらつき（JIZURA noise1）
+  const k = power * (0.88 + 0.12 * J.noise1(t * 9, 3)) * (1 - 0.25 * speed * Math.max(0, J.noise1(t * 30, 5)));
   // 台
-  ctx.strokeStyle = '#6b4a2b'; ctx.lineWidth = R * 0.09; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx - R * 0.75, floor); ctx.moveTo(cx, cy); ctx.lineTo(cx + R * 0.75, floor); ctx.stroke();
-  ctx.strokeStyle = '#4a3220'; ctx.lineWidth = R * 0.07;
-  ctx.beginPath(); ctx.moveTo(cx - R * 1.1, floor); ctx.lineTo(cx + R * 1.6, floor); ctx.stroke();
-  // 受け皿
-  const tx = cx + R * 0.95, ty = floor - R * 0.12;
-  ctx.fillStyle = '#7a5532';
-  ctx.beginPath(); ctx.ellipse(tx, ty, R * 0.42, R * 0.12, 0, 0, J.TAU); ctx.fill();
-
-  // 八角形のドラム
-  const poly = () => {
+  neon(() => {
     ctx.beginPath();
-    for (let k = 0; k < 8; k++) {
-      const a = angle + k * J.TAU / 8 + J.TAU / 16;
-      const x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
-      k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    ctx.moveTo(cx - R * 0.42, cy + R * 0.98); ctx.lineTo(cx - R * 0.85, floor);
+    ctx.moveTo(cx + R * 0.42, cy + R * 0.98); ctx.lineTo(cx + R * 0.85, floor);
+    ctx.moveTo(cx - R * 1.25, floor); ctx.lineTo(cx + R * 1.25, floor);
+  }, '#ffcc4d', R * 0.035, k);
+  // 八角形のドラム
+  const poly = (rr) => () => {
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = angle + i * J.TAU / 8 + J.TAU / 16;
+      const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
     ctx.closePath();
   };
-  const g = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
-  g.addColorStop(0, '#d9a066'); g.addColorStop(1, '#8b5a2b');
-  poly(); ctx.fillStyle = g; ctx.fill();
-
-  // 中の玉（窓越しに見える）
-  ctx.save();
-  poly(); ctx.clip();
-  ctx.fillStyle = 'rgba(20,14,30,.55)'; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+  // 中の玉
   const rest = remaining().filter(n => n !== hideNum);
-  const N = Math.min(rest.length, 36);
-  const Ri = R * 0.86, br = R * 0.1;
+  const N = Math.min(rest.length, 26);
+  const Ri = R * 0.74, br = R * 0.1;
   const pile = pilePositions(N, Ri, br);
   const mix = J.smooth(0.05, 0.5, speed);
   for (let i = 0; i < N; i++) {
     const p = pile[i] || [0, 0];
-    // 回転中は JIZURA の noise1 でばらばらに舞う
     const th = Math.PI / 2 + J.r(i, 4) * J.TAU + angle * (0.6 + 0.5 * J.r(i, 3)) + J.noise1(t * 2.2, i) * 0.8;
     const rad = Math.min(Ri - br, Ri * (0.2 + 0.7 * J.r(i, 5)) + J.noise1(t * 3.1, i + 99) * br * 1.5);
     const x = J.lerp(p[0], Math.cos(th) * rad, mix), y = J.lerp(p[1], Math.sin(th) * rad, mix);
-    ball(cx + x, cy + y, br, rest[(i * 7) % rest.length]);
+    ring(cx + x, cy + y, br * 0.82, colorOf(rest[(i * 7) % rest.length]), k * 0.9);
   }
-  ctx.restore();
-  poly(); ctx.strokeStyle = '#4a3220'; ctx.lineWidth = R * 0.05; ctx.stroke();
-  // 正面の飾り板
-  ctx.fillStyle = 'rgba(255,230,190,.12)';
-  poly(); ctx.fill();
-
-  // 軸とハンドル
-  const ha = angle;
-  const hx = cx + Math.cos(ha) * R * 0.55, hy = cy + Math.sin(ha) * R * 0.55;
-  ctx.strokeStyle = '#2f2014'; ctx.lineWidth = R * 0.07;
-  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(hx, hy); ctx.stroke();
-  ctx.fillStyle = '#c0392b';
-  ctx.beginPath(); ctx.arc(hx, hy, R * 0.09, 0, J.TAU); ctx.fill();
-  ctx.fillStyle = '#2f2014';
-  ctx.beginPath(); ctx.arc(cx, cy, R * 0.08, 0, J.TAU); ctx.fill();
-  return { tx, ty };
+  neon(poly(R), '#ff2d95', R * 0.045, k);
+  neon(poly(R * 0.8), '#ff2d95', R * 0.016, k * 0.6);
+  neon(() => { ctx.beginPath(); ctx.arc(cx, cy, R * 0.07, 0, J.TAU); }, '#ffcc4d', R * 0.03, k);
+  // ハンドル
+  const hx = cx + Math.cos(angle - 0.6) * R * 1.12, hy = cy + Math.sin(angle - 0.6) * R * 1.12;
+  neon(() => { ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(hx, hy); }, '#00e5ff', R * 0.035, k);
+  neon(() => { ctx.beginPath(); ctx.arc(hx, hy, R * 0.09, 0, J.TAU); }, '#00e5ff', R * 0.035, k);
 }
 
+/* 破片（JIZURA「爆散」の配置式）とリング */
+function burst(L, a, q) {
+  const e = E.outExpo(q);
+  for (let k = 0; k < 2; k++) {
+    const qq = J.clamp(q * 1.5 - k * 0.18);
+    ctx.save();
+    ctx.globalAlpha = (1 - qq) * 0.9;
+    ctx.strokeStyle = colorOf(a.num); ctx.shadowColor = colorOf(a.num); ctx.shadowBlur = 20;
+    ctx.lineWidth = 5 * (1 - qq) + 1;
+    const s = 1 + E.outExpo(qq) * (0.06 + k * 0.05);
+    ctx.beginPath();
+    ctx.roundRect(L.mx - L.mw / 2 * s, L.my - L.mh / 2 * s, L.mw * s, L.mh * s, 30 * s);
+    ctx.stroke();
+    ctx.restore();
+  }
+  const spread = Math.max(L.mw, L.mh) * 0.75;
+  for (let i = 0; i < 40; i++) {
+    const ang = J.r(a.seed, i, 2) * J.TAU;
+    const dist = spread * (0.35 + 0.65 * J.r(a.seed, i, 3));
+    const x = L.mx + Math.cos(ang) * dist * e, y = L.my + Math.sin(ang) * dist * e + q * q * 60;
+    const len = 18 * (1 - q) * J.lerp(0.5, 1.4, J.r(a.seed, i, 5));
+    const c = NEON[i % 5];
+    ctx.save();
+    ctx.globalAlpha = 1 - J.smooth(0.45, 1, q);
+    ctx.strokeStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 10; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(ang) * len, y - Math.sin(ang) * len); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/* JIZURA「スクランブル」「点滅」の式で数字を点灯させる */
+function revealState(a, p, lt) {
+  const digits = String(a.num).split(''), n = digits.length, step = Math.floor(lt * 20);
+  const chars = [], vis = [];
+  digits.forEach((d, i) => {
+    const settle = 0.25 + 0.75 * (n > 1 ? i / (n - 1) : 1);
+    if (p >= settle) { chars.push(d); vis.push(J.r(a.seed, step, i, 7) < 0.15 && p < 1 ? 0.35 : 1); return; }
+    chars.push(String(Math.floor(J.r(a.seed, i, step) * 10)));
+    vis.push(p < settle * 0.25 && J.r(a.seed, i, step, 2) < 0.5 ? 0 : 0.85);
+  });
+  return { chars, vis };
+}
+
+let lastIdleKey = '';
 function frame(now) {
   requestAnimationFrame(frame);
   if (!W) resize();
@@ -386,128 +510,86 @@ function frame(now) {
   const t = now / 1000;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
-
-  let angle = drumAngle, speed = 0, shakeX = 0, shakeY = 0, flash = 0;
-  let big = null; // 大きく表示する玉 { x, y, r, label, alpha, rot }
   const last = drawn.length ? drawn[drawn.length - 1] : null;
 
-  if (anim) {
-    const a = anim, lt = (now - a.t0) / 1000;
-    const turns = J.TAU * (3 + J.r(a.seed, 1) * 1.5);
-    // ドラム回転：inOutCubic で加速→減速
-    const u = (lt - T.spinStart) / (T.spinEnd - T.spinStart);
-    angle = a.base + turns * E.inOutCubic(u);
-    const du = 0.01;
-    speed = u > 0 && u < 1 ? (E.inOutCubic(u + du) - E.inOutCubic(u)) / du / 1.5 : 0;
-    // ガラガラの揺れ（JIZURA jitter/noise）
-    shakeX += J.noise1(lt * 18, a.seed) * L.R * 0.025 * speed;
-    shakeY += J.noise1(lt * 18, a.seed + 7) * L.R * 0.02 * speed;
+  if (!anim) {
+    drawDrum(L, drumAngle, 0, t, null, 1);
+    // 待機中：呼吸するように光り、ときどき管がちらつく
+    const flick = J.r(Math.floor(t * 12), 41) < 0.015 ? 0.4 : 1;
+    const glow = (1 + 0.12 * Math.sin(t * J.TAU * 0.45)) * flick;
+    const key = String(last);
+    if (key !== lastIdleKey) { lastIdleKey = key; shownKey = ''; }
+    setMarquee(last, { glow, lucky: last == null ? 0.25 : 1 });
+    stageEl.style.transform = '';
+    return;
+  }
+  lastIdleKey = '';
 
-    ctx.save(); ctx.translate(shakeX, shakeY);
-    const tray = drawDrum(L, angle, speed, t, lt < T.spinEnd ? null : a.num);
-    ctx.restore();
+  const a = anim, lt = (now - a.t0) / 1000;
+  const turns = J.TAU * (3 + J.r(a.seed, 1) * 1.5);
+  const u = (lt - T.spinStart) / (T.spinEnd - T.spinStart);
+  const angle = a.base + turns * E.inOutCubic(u);
+  const du = 0.01;
+  const speed = u > 0 && u < 1 ? (E.inOutCubic(u + du) - E.inOutCubic(u)) / du / 1.5 : 0;
+  let shake = 0;
 
-    // 前の玉が退場（inExpo で縮む）
-    if (a.prev != null && lt < T.exit) {
-      const e = E.inExpo(lt / T.exit);
-      big = { x: L.bx, y: L.by - e * L.BR * 0.3, r: L.BR * (1 - e), label: a.prev, alpha: 1 - e };
-    }
-    // 穴から落ちて受け皿でバウンド
-    const br = L.R * 0.1;
-    const hole = { x: L.cx, y: L.cy + L.R };
-    if (lt >= T.spinEnd && lt < T.dropEnd) {
-      const q = (lt - T.spinEnd) / (T.dropEnd - T.spinEnd);
-      const x = J.lerp(hole.x, tray.tx, E.outQuad(q));
-      const y = J.lerp(hole.y, tray.ty - br * 0.6, bounce(q));
-      ball(x, y, br, a.num);
-    }
-    // 受け皿から表示位置へ（outExpo + outBack、数字はスクランブル）
-    if (lt >= T.dropEnd) {
-      const q = J.clamp((lt - T.dropEnd) / (T.flyEnd - T.dropEnd));
-      const e = E.outExpo(q);
-      const step = Math.floor(lt * 18);
-      const settled = q > 0.8;
-      const label = settled ? a.num : 1 + Math.floor(J.r(a.seed, step) * MAX);
-      big = {
-        x: J.lerp(tray.tx, L.bx, e),
-        y: J.lerp(tray.ty - br * 0.6, L.by, e) - Math.sin(Math.PI * q) * L.BR * 0.5,
-        r: J.lerp(br, L.BR, E.outBack(q, 1.4)),
-        label, color: a.num, letter: settled, rot: (1 - E.outCubic(q)) * J.TAU * 1.5,
-      };
-    }
-    // 着地の衝撃：フラッシュ・揺れ・破片（JIZURA の「!」/ 爆散の式）
-    if (lt >= T.flyEnd) {
-      const q = J.clamp((lt - T.flyEnd) / (T.burstEnd - T.flyEnd));
-      const k = (1 - q) * (1 - q);
-      flash = 0.45 * Math.pow(1 - J.clamp(q * 3), 2);
-      shakeX = J.noise1(lt * 40, a.seed + 3) * 14 * k;
-      shakeY = J.noise1(lt * 40, a.seed + 5) * 14 * k;
-      burst(L, a, q);
-      big.r = L.BR * (1 + 0.08 * Math.sin(q * Math.PI) * (1 - q)) * E.outElastic(0.6 + q * 0.4);
-    }
-    if (lt >= T.burstEnd) {
-      drumAngle = angle % J.TAU;
-      anim = null;
-      renderHistory(a.num);
-    }
-  } else {
-    drawDrum(L, angle, 0, t, null);
-    if (last != null) {
-      // 待機中は JIZURA の「呼吸」
-      big = { x: L.bx, y: L.by, r: L.BR * (1 + 0.025 * Math.sin(t * J.TAU * 0.45)), label: last, letter: true };
+  // ガラガラ（回転中は揺れる）
+  ctx.save();
+  ctx.translate(J.noise1(lt * 18, a.seed) * L.R * 0.03 * speed, J.noise1(lt * 18, a.seed + 7) * L.R * 0.02 * speed);
+  drawDrum(L, angle, speed, t, lt < T.spinEnd ? null : a.num, 1);
+  ctx.restore();
+
+  // 看板：前の数字が消灯 → 回転中は暗転 → 点灯
+  if (lt < T.flyEnd) {
+    const p = J.clamp(lt / T.off), step = Math.floor(lt * 24);
+    if (a.prev != null && lt < T.off) {
+      const vis = String(a.prev).split('').map((_, i) => (J.r(a.seed, step, i, 11) < 1 - p ? 1 : 0));
+      setMarquee(a.prev, { vis, glow: 1 - p, lucky: 1 - p, letter: 1 - p });
     } else {
-      ctx.save();
-      ctx.globalAlpha = 0.35 + 0.15 * Math.sin(t * 2);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.setLineDash([10, 10]);
-      ctx.beginPath(); ctx.arc(L.bx, L.by, L.BR * 0.8, 0, J.TAU); ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = `900 ${L.BR * 0.5}px sans-serif`; ctx.fillText('?', L.bx, L.by);
-      ctx.restore();
+      // 回転中は「?」がゆっくり明滅
+      setMarquee(null, { lucky: 0.2 + 0.15 * Math.sin(lt * 8) });
     }
+  } else if (lt < T.revealEnd) {
+    const p = (lt - T.flyEnd) / (T.revealEnd - T.flyEnd);
+    const s = revealState(a, p, lt);
+    const step = Math.floor(lt * 20);
+    setMarquee(a.num, { chars: s.chars, vis: s.vis, glow: 0.5 + p * 0.5,
+      letter: J.r(a.seed, step, 9) < p * 1.25 ? 1 : 0, lucky: J.r(a.seed, step, 10) < p ? 1 : 0.2 });
+  } else {
+    const q = J.clamp((lt - T.revealEnd) / (T.end - T.revealEnd));
+    setMarquee(a.num, { glow: 1 + 1.6 * Math.pow(1 - q, 2) });
+    burst(L, a, q);
+    shake = 10 * (1 - q) * (1 - q);
   }
+  marquee.classList.toggle('fast', lt >= T.revealEnd || (lt > T.spinStart && lt < T.spinEnd));
 
-  if (big) {
-    ctx.save();
-    ctx.translate(big.x + shakeX, big.y + shakeY);
-    if (big.rot) ctx.rotate(big.rot);
-    // 影
-    ctx.fillStyle = 'rgba(0,0,0,.35)';
-    ctx.beginPath(); ctx.ellipse(0, big.r * 1.05, big.r * 0.7, big.r * 0.12, 0, 0, J.TAU); ctx.fill();
-    ball(0, 0, big.r, big.color ?? big.label, { label: big.label, letter: big.letter ? letterOf(big.color ?? big.label) : null, alpha: big.alpha });
-    ctx.restore();
+  // 玉が出口から落ちて床で弾む
+  const br = L.R * 0.1;
+  const hole = { x: L.cx, y: L.cy + L.R };
+  const landX = L.cx + L.R * 0.55, landY = L.floor - br * 1.2;
+  if (lt >= T.spinEnd && lt < T.dropEnd) {
+    const q = (lt - T.spinEnd) / (T.dropEnd - T.spinEnd);
+    ring(J.lerp(hole.x, landX, E.outQuad(q)), J.lerp(hole.y, landY, bounce(q)), br, '#ffffff', 1);
   }
-  if (flash > 0) {
-    ctx.fillStyle = `rgba(255,255,255,${flash})`;
-    ctx.fillRect(0, 0, W, H);
+  // 看板へ飛んで吸い込まれる
+  if (lt >= T.dropEnd && lt < T.flyEnd + 0.1) {
+    const q = J.clamp((lt - T.dropEnd) / (T.flyEnd - T.dropEnd));
+    const e = E.outExpo(q);
+    const x = J.lerp(landX, L.mx, e);
+    const y = J.lerp(landY, L.my, e) - Math.sin(Math.PI * q) * L.R * 0.9;
+    const r = br * J.lerp(1, 3.2, E.outBack(q, 1.4)) * (1 - E.inExpo(J.clamp((q - 0.7) / 0.3)));
+    ring(x, y, Math.max(0.5, r), '#ffffff', 1 - J.smooth(0.85, 1, q));
   }
-}
+  // 点灯の瞬間の揺れ
+  if (shake > 0.1) {
+    stageEl.style.transform = `translate(${(J.noise1(lt * 40, a.seed + 3) * shake).toFixed(2)}px, ${(J.noise1(lt * 40, a.seed + 5) * shake).toFixed(2)}px)`;
+  } else stageEl.style.transform = '';
 
-/* 破片とリング（JIZURA 「分解→集合」「爆散」の配置式を流用） */
-function burst(L, a, q) {
-  const e = E.outExpo(q);
-  // リング
-  for (let k = 0; k < 2; k++) {
-    const qq = J.clamp(q * 1.6 - k * 0.15);
-    ctx.strokeStyle = `rgba(255,214,90,${(1 - qq) * 0.8})`;
-    ctx.lineWidth = 6 * (1 - qq) + 1;
-    ctx.beginPath(); ctx.arc(L.bx, L.by, L.BR * (1 + E.outExpo(qq) * (0.7 + k * 0.4)), 0, J.TAU); ctx.stroke();
-  }
-  // 紙吹雪
-  const spread = L.BR * 2.6;
-  const palette = ['#ffd23f', '#ff5a6e', '#4da3ff', '#3ddc84', '#ffffff', colOf(a.num)[0]];
-  for (let i = 0; i < 46; i++) {
-    const ang = J.r(a.seed, i, 2) * J.TAU;
-    const dist = spread * (0.35 + 0.65 * J.r(a.seed, i, 3));
-    const x = L.bx + Math.cos(ang) * dist * e;
-    const y = L.by + Math.sin(ang) * dist * e + q * q * L.BR * 1.2;
-    const s = L.BR * 0.06 * J.lerp(0.5, 1.4, J.r(a.seed, i, 5));
-    ctx.save();
-    ctx.globalAlpha = 1 - J.smooth(0.5, 1, q);
-    ctx.translate(x, y);
-    ctx.rotate(J.rs(a.seed, i, 4) * 6 * q + ang);
-    ctx.fillStyle = palette[i % palette.length];
-    ctx.fillRect(-s, -s * 0.4, s * 2, s * 0.8);
-    ctx.restore();
+  if (lt >= T.end) {
+    drumAngle = angle % J.TAU;
+    anim = null;
+    marquee.classList.remove('fast');
+    renderHistory(a.num);
   }
 }
 
