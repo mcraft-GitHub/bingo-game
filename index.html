@@ -319,6 +319,14 @@ const spinBtn = $('spin'), historyEl = $('history'), countEl = $('count'), dlg =
 const maxBox = $('maxBox'), maxInput = $('max'), maxNote = $('maxNote');
 const marquee = $('marquee'), numEl = $('num'), letterEl = $('letter'), luckyEl = $('lucky');
 
+/* 最大値の欄：抽選ボタンを押した瞬間から、リセットするまで変更不可 */
+function updateMaxLock() {
+  const locked = !!anim || drawn.length > 0;
+  maxInput.disabled = locked;
+  maxBox.classList.toggle('locked', locked);
+  maxBox.title = locked ? '抽選を始めたため変更できません（リセットすると変更できます）' : '抽選する数字の最大値（1〜この数字）。抽選ボタンを押すと変更できなくなります';
+}
+
 function renderHistory(newest) {
   historyEl.innerHTML = '';
   if (!drawn.length) historyEl.innerHTML = '<span class="empty-msg">まだ数字は出ていません</span>';
@@ -332,10 +340,7 @@ function renderHistory(newest) {
   });
   countEl.textContent = `BALL ${drawn.length} / ${MAX}`;
   maxInput.value = MAX;
-  const locked = !!anim || drawn.length > 0;       // 1球目を引いたら、リセットするまで変更不可
-  maxInput.disabled = locked;
-  maxBox.classList.toggle('locked', locked);
-  maxBox.title = locked ? '最大値は最初の1球を引く前だけ変更できます（リセットで変更可能）' : '抽選する数字の最大値（1〜この数字）';
+  updateMaxLock();
   spinBtn.disabled = !!anim || drawn.length >= MAX;
   spinBtn.innerHTML = drawn.length >= MAX ? 'COMPLETE<small>全て出ました</small>' : 'SPIN<small>抽選</small>';
 }
@@ -359,7 +364,7 @@ function setMarquee(n, opt = {}) {
   marquee.style.setProperty('--glow', (opt.glow ?? 1).toFixed(3));
 }
 
-/* 最大値の変更：最初の1球を引く前だけ（範囲は 1〜99） */
+/* 最大値の変更：抽選ボタンを押すまで（範囲は 1〜99） */
 let noteTimer = 0;
 function showNote(msg) {
   maxNote.textContent = msg;
@@ -425,6 +430,8 @@ function startDraw() {
   save();                                   // 先に保存（演出中に再読み込みしても結果は残る）
   anim = { t0: performance.now(), num, prev, seed: num * 131 + drawn.length, base: drumAngle };
   spinBtn.disabled = true;
+  if (document.activeElement === maxInput) maxInput.blur();
+  updateMaxLock();                           // 押した瞬間に最大値を固定
 }
 
 /* 各要素の位置（canvas 座標） */
