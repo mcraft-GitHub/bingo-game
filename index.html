@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ビンゴ抽選機</title>
+<style>
+  :root {
+    --bg: #14121f;
+    --panel: #1f1c2e;
+    --text: #f4f1ff;
+    --muted: #9a94b8;
+    --accent: #ffcc33;
+    --danger: #ff5a6e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(ellipse at 50% 0%, #2b2545 0%, var(--bg) 70%);
+    color: var(--text);
+    font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh;
+  }
+  header {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 20px;
+  }
+  h1 { margin: 0; font-size: 20px; letter-spacing: .1em; font-weight: 800; }
+  .count { color: var(--muted); font-size: 14px; margin-left: 12px; font-weight: 400; }
+  .reset {
+    background: transparent; color: var(--danger); border: 1.5px solid var(--danger);
+    border-radius: 999px; padding: 8px 18px; font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+  .reset:hover { background: var(--danger); color: #fff; }
+
+  #stage { width: min(1100px, 96vw); height: min(58vh, 560px); display: block; }
+
+  .draw {
+    margin-top: 10px;
+    font-size: 28px; font-weight: 900; letter-spacing: .2em;
+    padding: 18px 64px; border-radius: 999px; border: none; cursor: pointer;
+    color: #2a1a00; background: linear-gradient(180deg, #ffe27a, #ffb800);
+    box-shadow: 0 6px 0 #b37a00, 0 12px 30px rgba(255, 184, 0, .35);
+    transition: transform .08s, box-shadow .08s, filter .2s;
+  }
+  .draw:active:not(:disabled) { transform: translateY(5px); box-shadow: 0 1px 0 #b37a00, 0 4px 14px rgba(255, 184, 0, .3); }
+  .draw:disabled { filter: grayscale(.8) brightness(.7); cursor: default; }
+
+  .history {
+    width: min(1100px, 96vw);
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+    padding: 22px 10px 40px;
+  }
+  .chip {
+    width: 46px; height: 46px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 18px; color: #1a1a1a;
+    background: radial-gradient(circle at 35% 30%, #fff 0 18%, var(--c) 60%, var(--cd) 100%);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, .4);
+  }
+  .chip.latest { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .chip.new { animation: pop .5s cubic-bezier(.2, 1.9, .4, 1) both; }
+  @keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
+  .empty { color: var(--muted); font-size: 14px; }
+
+  dialog {
+    border: none; border-radius: 16px; padding: 28px 28px 22px;
+    background: var(--panel); color: var(--text); max-width: 90vw;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, .6); }
+  dialog p { margin: 0 0 22px; font-size: 16px; line-height: 1.7; }
+  .actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .actions button { border-radius: 999px; padding: 9px 20px; font-size: 15px; font-weight: 700; cursor: pointer; border: none; }
+  .btn-cancel { background: #3a3550; color: var(--text); }
+  .btn-ok { background: var(--danger); color: #fff; }
+
+  footer { margin-top: auto; padding: 10px; font-size: 11px; color: var(--muted); }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>BINGO<span class="count" id="count"></span></h1>
+  <button class="reset" id="reset" type="button">リセット</button>
+</header>
+
+<canvas id="stage"></canvas>
+<button class="draw" id="draw" type="button">抽選</button>
+<div class="history" id="history"></div>
+
+<dialog id="confirm">
+  <p>抽選結果をすべて消去して、最初からやり直しますか？<br>この操作は取り消せません。</p>
+  <div class="actions">
+    <button class="btn-cancel" id="cancel" type="button">キャンセル</button>
+    <button class="btn-ok" id="ok" type="button">リセットする</button>
+  </div>
+</dialog>
+
+<footer>演出の計算式: <a href="https://github.com/852wa/JIZURA" target="_blank" rel="noopener">JIZURA</a> (MIT License, © 2026 hakoniwa)</footer>
+
+<script>
+'use strict';
+/* ============================================================
+   演出用の計算式は JIZURA (https://github.com/852wa/JIZURA) の
+   src/01_util.js / src/05_anim.js から引用しています。
+   MIT License — Copyright (c) 2026 hakoniwa
+   ============================================================ */
+const J = {};
+J.clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+J.lerp = (a, b, t) => a + (b - a) * t;
+J.smooth = (a, b, x) => { const t = J.clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+J.TAU = Math.PI * 2;
+J.E = {
+  inQuad: x => { x = J.clamp(x); return x * x; },
+  outQuad: x => { x = J.clamp(x); return 1 - (1 - x) * (1 - x); },
+  outCubic: x => { x = J.clamp(x); return 1 - Math.pow(1 - x, 3); },
+  inOutCubic: x => { x = J.clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; },
+  outExpo: x => { x = J.clamp(x); return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x); },
+  inExpo: x => { x = J.clamp(x); return x <= 0 ? 0 : Math.pow(2, 10 * x - 10); },
+  outBack: (x, s = 1.9) => { x = J.clamp(x); const c = s + 1; return 1 + c * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2); },
+  outElastic: x => { x = J.clamp(x); if (x === 0 || x === 1) return x; return Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * (J.TAU / 3)) + 1; },
+};
+J.h = function (a, b, c, d, e) {
+  let h = 0x9e3779b9 ^ (a | 0);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = (h + Math.imul((b | 0) + 0x632be5ab, 0xc2b2ae35)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h = (h + Math.imul((c | 0) + 0x5bd1e995, 0x27d4eb2f)) | 0;
+  h = Math.imul(h ^ (h >>> 15), 0x165667b1);
+  h = (h + Math.imul((d | 0) + 0x1b873593, 0x85ebca6b)) | 0;
+  h = Math.imul(h ^ (h >>> 16), 0x27d4eb2f);
+  h = (h + Math.imul((e | 0) + 0x68e31da4, 0x9e3779b1)) | 0;
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15;
+  return h >>> 0;
+};
+J.r = (a, b, c, d, e) => J.h(a, b, c, d, e) / 4294967296;
+J.rs = (a, b, c, d, e) => J.r(a, b, c, d, e) * 2 - 1;
+J.noise1 = (x, seed = 0) => {
+  const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  return J.lerp(J.rs(seed, i), J.rs(seed, i + 1), u);
+};
+function bounce(x) {
+  const n1 = 7.5625, d1 = 2.75;
+  if (x < 1 / d1) return n1 * x * x;
+  if (x < 2 / d1) return n1 * (x -= 1.5 / d1) * x + 0.75;
+  if (x < 2.5 / d1) return n1 * (x -= 2.25 / d1) * x + 0.9375;
+  return n1 * (x -= 2.625 / d1) * x + 0.984375;
+}
+const E = J.E;
+
+/* ============================================================
+   状態（localStorage に保存）
+   ============================================================ */
+const MAX = 75;
+const KEY = 'bingo-draw-state-v1';
+let drawn = load();
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && Array.isArray(s.drawn)) {
+      const seen = new Set();
+      return s.drawn.filter(n => Number.isInteger(n) && n >= 1 && n <= MAX && !seen.has(n) && seen.add(n));
+    }
+  } catch (e) { /* 壊れたデータは無視 */ }
+  return [];
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ drawn })); }
+  catch (e) { console.warn('状態を保存できませんでした', e); }
+}
+
+function remaining() {
+  const used = new Set(drawn);
+  const out = [];
+  for (let n = 1; n <= MAX; n++) if (!used.has(n)) out.push(n);
+  return out;
+}
+/* 偏りのない乱数で、まだ出ていない数字から1つ選ぶ */
+function pickNumber() {
+  const rest = remaining();
+  if (!rest.length) return null;
+  const buf = new Uint32Array(1);
+  const limit = Math.floor(4294967296 / rest.length) * rest.length;
+  let v;
+  do { crypto.getRandomValues(buf); v = buf[0]; } while (v >= limit);
+  return rest[v % rest.length];
+}
+
+/* B:1-15 I:16-30 N:31-45 G:46-60 O:61-75 の色 */
+const COLS = [
+  ['#4da3ff', '#1f5fb8'], ['#ff5a6e', '#b3213a'], ['#f2f2f7', '#9b9bb0'], ['#3ddc84', '#16884a'], ['#ffd23f', '#c48d00'],
+];
+const colOf = n => COLS[Math.min(4, Math.floor((n - 1) / 15))];
+const letterOf = n => 'BINGO'[Math.min(4, Math.floor((n - 1) / 15))];
+
+/* ============================================================
+   DOM
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const drawBtn = $('draw'), historyEl = $('history'), countEl = $('count'), dlg = $('confirm');
+
+function renderHistory(newest) {
+  historyEl.innerHTML = '';
+  if (!drawn.length) {
+    historyEl.innerHTML = '<span class="empty">まだ数字は出ていません</span>';
+  }
+  drawn.forEach((n, i) => {
+    const d = document.createElement('div');
+    const [c, cd] = colOf(n);
+    d.className = 'chip' + (i === drawn.length - 1 ? ' latest' : '') + (n === newest ? ' new' : '');
+    d.style.setProperty('--c', c);
+    d.style.setProperty('--cd', cd);
+    d.textContent = n;
+    d.title = letterOf(n) + '-' + n;
+    historyEl.appendChild(d);
+  });
+  countEl.textContent = `${drawn.length} / ${MAX}`;
+  drawBtn.disabled = !!anim || drawn.length >= MAX;
+  drawBtn.textContent = drawn.length >= MAX ? '全て出ました' : '抽選';
+}
+
+drawBtn.addEventListener('click', startDraw);
+document.addEventListener('keydown', e => {
+  if ((e.code === 'Space' || e.code === 'Enter') && !dlg.open && !(document.activeElement instanceof HTMLButtonElement)) {
+    e.preventDefault(); startDraw();
+  }
+});
+$('reset').addEventListener('click', () => dlg.showModal());
+$('cancel').addEventListener('click', () => dlg.close());
+$('ok').addEventListener('click', () => {
+  dlg.close();
+  anim = null;
+  drawn = [];
+  save();
+  renderHistory();
+});
+
+/* ============================================================
+   演出（canvas）
+   ============================================================ */
+const cv = $('stage'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  const r = cv.getBoundingClientRect();
+  W = r.width; H = r.height;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+}
+window.addEventListener('resize', resize);
+
+/* タイムライン（秒） */
+const T = { exit: 0.35, spinStart: 0.15, spinEnd: 2.9, dropEnd: 3.6, flyEnd: 4.4, burstEnd: 5.3 };
+let anim = null;   // { t0, num, prev, seed }
+let drumAngle = 0; // 停止中の角度（次回はここから回す）
+
+function startDraw() {
+  if (anim || drawn.length >= MAX) return;
+  const num = pickNumber();
+  if (num == null) return;
+  const prev = drawn.length ? drawn[drawn.length - 1] : null;
+  drawn.push(num);
+  save();                                      // 先に保存（演出中に更新しても状態は残る）
+  anim = { t0: performance.now(), num, prev, seed: num * 131 + drawn.length, base: drumAngle };
+  drawBtn.disabled = true;
+}
+
+function layout() {
+  const wide = W / H > 1.15;
+  if (wide) {
+    const R = Math.min(H * 0.3, W * 0.17);
+    return { cx: W * 0.3, cy: H * 0.42, R, floor: H * 0.94, bx: W * 0.7, by: H * 0.5, BR: Math.min(H * 0.36, W * 0.2) };
+  }
+  const R = Math.min(H * 0.17, W * 0.26);
+  return { cx: W * 0.42, cy: H * 0.24, R, floor: H * 0.5, bx: W * 0.5, by: H * 0.75, BR: Math.min(H * 0.2, W * 0.36) };
+}
+
+/* 光沢のある玉 */
+function ball(x, y, r, n, opt = {}) {
+  if (r <= 0.5) return;
+  const [c, cd] = n ? colOf(n) : ['#8a84a8', '#4b4664'];
+  ctx.save();
+  ctx.globalAlpha = opt.alpha ?? 1;
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.05, x, y, r);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, c); g.addColorStop(1, cd);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, J.TAU); ctx.fill();
+  if (opt.label != null) {
+    ctx.fillStyle = 'rgba(255,255,255,.95)';
+    ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, J.TAU); ctx.fill();
+    ctx.fillStyle = '#1b1830';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const s = String(opt.label);
+    ctx.font = `900 ${r * (s.length > 1 ? 0.62 : 0.72)}px "Hiragino Sans","Noto Sans JP","Meiryo",sans-serif`;
+    ctx.fillText(s, x, y + r * 0.06);
+    if (opt.letter) {
+      ctx.font = `800 ${r * 0.18}px sans-serif`;
+      ctx.fillStyle = cd;
+      ctx.fillText(opt.letter, x, y - r * 0.42);
+    }
+  }
+  ctx.restore();
+}
+
+/* 山積みの玉の位置（重力で下にたまる） */
+function pilePositions(N, Ri, br) {
+  const out = [];
+  for (let row = 0; out.length < N && row < 40; row++) {
+    const y = Ri - br - row * br * 1.72;
+    if (y < -Ri + br) break;
+    const half = Math.sqrt(Math.max(0, (Ri - br) ** 2 - y * y));
+    const k = Math.max(1, Math.floor((half * 2) / (br * 2.02)) + 1);
+    const step = k > 1 ? (half * 2) / (k - 1) : 0;
+    for (let i = 0; i < k && out.length < N; i++) out.push([-half + i * step + (row % 2 ? br * 0.3 : 0), y]);
+  }
+  return out;
+}
+
+function drawDrum(L, angle, speed, t, hideNum) {
+  const { cx, cy, R, floor } = L;
+  // 台
+  ctx.strokeStyle = '#6b4a2b'; ctx.lineWidth = R * 0.09; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx - R * 0.75, floor); ctx.moveTo(cx, cy); ctx.lineTo(cx + R * 0.75, floor); ctx.stroke();
+  ctx.strokeStyle = '#4a3220'; ctx.lineWidth = R * 0.07;
+  ctx.beginPath(); ctx.moveTo(cx - R * 1.1, floor); ctx.lineTo(cx + R * 1.6, floor); ctx.stroke();
+  // 受け皿
+  const tx = cx + R * 0.95, ty = floor - R * 0.12;
+  ctx.fillStyle = '#7a5532';
+  ctx.beginPath(); ctx.ellipse(tx, ty, R * 0.42, R * 0.12, 0, 0, J.TAU); ctx.fill();
+
+  // 八角形のドラム
+  const poly = () => {
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = angle + k * J.TAU / 8 + J.TAU / 16;
+      const x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
+      k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.closePath();
+  };
+  const g = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+  g.addColorStop(0, '#d9a066'); g.addColorStop(1, '#8b5a2b');
+  poly(); ctx.fillStyle = g; ctx.fill();
+
+  // 中の玉（窓越しに見える）
+  ctx.save();
+  poly(); ctx.clip();
+  ctx.fillStyle = 'rgba(20,14,30,.55)'; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+  const rest = remaining().filter(n => n !== hideNum);
+  const N = Math.min(rest.length, 36);
+  const Ri = R * 0.86, br = R * 0.1;
+  const pile = pilePositions(N, Ri, br);
+  const mix = J.smooth(0.05, 0.5, speed);
+  for (let i = 0; i < N; i++) {
+    const p = pile[i] || [0, 0];
+    // 回転中は JIZURA の noise1 でばらばらに舞う
+    const th = Math.PI / 2 + J.r(i, 4) * J.TAU + angle * (0.6 + 0.5 * J.r(i, 3)) + J.noise1(t * 2.2, i) * 0.8;
+    const rad = Math.min(Ri - br, Ri * (0.2 + 0.7 * J.r(i, 5)) + J.noise1(t * 3.1, i + 99) * br * 1.5);
+    const x = J.lerp(p[0], Math.cos(th) * rad, mix), y = J.lerp(p[1], Math.sin(th) * rad, mix);
+    ball(cx + x, cy + y, br, rest[(i * 7) % rest.length]);
+  }
+  ctx.restore();
+  poly(); ctx.strokeStyle = '#4a3220'; ctx.lineWidth = R * 0.05; ctx.stroke();
+  // 正面の飾り板
+  ctx.fillStyle = 'rgba(255,230,190,.12)';
+  poly(); ctx.fill();
+
+  // 軸とハンドル
+  const ha = angle;
+  const hx = cx + Math.cos(ha) * R * 0.55, hy = cy + Math.sin(ha) * R * 0.55;
+  ctx.strokeStyle = '#2f2014'; ctx.lineWidth = R * 0.07;
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(hx, hy); ctx.stroke();
+  ctx.fillStyle = '#c0392b';
+  ctx.beginPath(); ctx.arc(hx, hy, R * 0.09, 0, J.TAU); ctx.fill();
+  ctx.fillStyle = '#2f2014';
+  ctx.beginPath(); ctx.arc(cx, cy, R * 0.08, 0, J.TAU); ctx.fill();
+  return { tx, ty };
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!W) resize();
+  const L = layout();
+  const t = now / 1000;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  let angle = drumAngle, speed = 0, shakeX = 0, shakeY = 0, flash = 0;
+  let big = null; // 大きく表示する玉 { x, y, r, label, alpha, rot }
+  const last = drawn.length ? drawn[drawn.length - 1] : null;
+
+  if (anim) {
+    const a = anim, lt = (now - a.t0) / 1000;
+    const turns = J.TAU * (3 + J.r(a.seed, 1) * 1.5);
+    // ドラム回転：inOutCubic で加速→減速
+    const u = (lt - T.spinStart) / (T.spinEnd - T.spinStart);
+    angle = a.base + turns * E.inOutCubic(u);
+    const du = 0.01;
+    speed = u > 0 && u < 1 ? (E.inOutCubic(u + du) - E.inOutCubic(u)) / du / 1.5 : 0;
+    // ガラガラの揺れ（JIZURA jitter/noise）
+    shakeX += J.noise1(lt * 18, a.seed) * L.R * 0.025 * speed;
+    shakeY += J.noise1(lt * 18, a.seed + 7) * L.R * 0.02 * speed;
+
+    ctx.save(); ctx.translate(shakeX, shakeY);
+    const tray = drawDrum(L, angle, speed, t, lt < T.spinEnd ? null : a.num);
+    ctx.restore();
+
+    // 前の玉が退場（inExpo で縮む）
+    if (a.prev != null && lt < T.exit) {
+      const e = E.inExpo(lt / T.exit);
+      big = { x: L.bx, y: L.by - e * L.BR * 0.3, r: L.BR * (1 - e), label: a.prev, alpha: 1 - e };
+    }
+    // 穴から落ちて受け皿でバウンド
+    const br = L.R * 0.1;
+    const hole = { x: L.cx, y: L.cy + L.R };
+    if (lt >= T.spinEnd && lt < T.dropEnd) {
+      const q = (lt - T.spinEnd) / (T.dropEnd - T.spinEnd);
+      const x = J.lerp(hole.x, tray.tx, E.outQuad(q));
+      const y = J.lerp(hole.y, tray.ty - br * 0.6, bounce(q));
+      ball(x, y, br, a.num);
+    }
+    // 受け皿から表示位置へ（outExpo + outBack、数字はスクランブル）
+    if (lt >= T.dropEnd) {
+      const q = J.clamp((lt - T.dropEnd) / (T.flyEnd - T.dropEnd));
+      const e = E.outExpo(q);
+      const step = Math.floor(lt * 18);
+      const settled = q > 0.8;
+      const label = settled ? a.num : 1 + Math.floor(J.r(a.seed, step) * MAX);
+      big = {
+        x: J.lerp(tray.tx, L.bx, e),
+        y: J.lerp(tray.ty - br * 0.6, L.by, e) - Math.sin(Math.PI * q) * L.BR * 0.5,
+        r: J.lerp(br, L.BR, E.outBack(q, 1.4)),
+        label, color: a.num, letter: settled, rot: (1 - E.outCubic(q)) * J.TAU * 1.5,
+      };
+    }
+    // 着地の衝撃：フラッシュ・揺れ・破片（JIZURA の「!」/ 爆散の式）
+    if (lt >= T.flyEnd) {
+      const q = J.clamp((lt - T.flyEnd) / (T.burstEnd - T.flyEnd));
+      const k = (1 - q) * (1 - q);
+      flash = 0.45 * Math.pow(1 - J.clamp(q * 3), 2);
+      shakeX = J.noise1(lt * 40, a.seed + 3) * 14 * k;
+      shakeY = J.noise1(lt * 40, a.seed + 5) * 14 * k;
+      burst(L, a, q);
+      big.r = L.BR * (1 + 0.08 * Math.sin(q * Math.PI) * (1 - q)) * E.outElastic(0.6 + q * 0.4);
+    }
+    if (lt >= T.burstEnd) {
+      drumAngle = angle % J.TAU;
+      anim = null;
+      renderHistory(a.num);
+    }
+  } else {
+    drawDrum(L, angle, 0, t, null);
+    if (last != null) {
+      // 待機中は JIZURA の「呼吸」
+      big = { x: L.bx, y: L.by, r: L.BR * (1 + 0.025 * Math.sin(t * J.TAU * 0.45)), label: last, letter: true };
+    } else {
+      ctx.save();
+      ctx.globalAlpha = 0.35 + 0.15 * Math.sin(t * 2);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.setLineDash([10, 10]);
+      ctx.beginPath(); ctx.arc(L.bx, L.by, L.BR * 0.8, 0, J.TAU); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `900 ${L.BR * 0.5}px sans-serif`; ctx.fillText('?', L.bx, L.by);
+      ctx.restore();
+    }
+  }
+
+  if (big) {
+    ctx.save();
+    ctx.translate(big.x + shakeX, big.y + shakeY);
+    if (big.rot) ctx.rotate(big.rot);
+    // 影
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.beginPath(); ctx.ellipse(0, big.r * 1.05, big.r * 0.7, big.r * 0.12, 0, 0, J.TAU); ctx.fill();
+    ball(0, 0, big.r, big.color ?? big.label, { label: big.label, letter: big.letter ? letterOf(big.color ?? big.label) : null, alpha: big.alpha });
+    ctx.restore();
+  }
+  if (flash > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${flash})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+/* 破片とリング（JIZURA 「分解→集合」「爆散」の配置式を流用） */
+function burst(L, a, q) {
+  const e = E.outExpo(q);
+  // リング
+  for (let k = 0; k < 2; k++) {
+    const qq = J.clamp(q * 1.6 - k * 0.15);
+    ctx.strokeStyle = `rgba(255,214,90,${(1 - qq) * 0.8})`;
+    ctx.lineWidth = 6 * (1 - qq) + 1;
+    ctx.beginPath(); ctx.arc(L.bx, L.by, L.BR * (1 + E.outExpo(qq) * (0.7 + k * 0.4)), 0, J.TAU); ctx.stroke();
+  }
+  // 紙吹雪
+  const spread = L.BR * 2.6;
+  const palette = ['#ffd23f', '#ff5a6e', '#4da3ff', '#3ddc84', '#ffffff', colOf(a.num)[0]];
+  for (let i = 0; i < 46; i++) {
+    const ang = J.r(a.seed, i, 2) * J.TAU;
+    const dist = spread * (0.35 + 0.65 * J.r(a.seed, i, 3));
+    const x = L.bx + Math.cos(ang) * dist * e;
+    const y = L.by + Math.sin(ang) * dist * e + q * q * L.BR * 1.2;
+    const s = L.BR * 0.06 * J.lerp(0.5, 1.4, J.r(a.seed, i, 5));
+    ctx.save();
+    ctx.globalAlpha = 1 - J.smooth(0.5, 1, q);
+    ctx.translate(x, y);
+    ctx.rotate(J.rs(a.seed, i, 4) * 6 * q + ang);
+    ctx.fillStyle = palette[i % palette.length];
+    ctx.fillRect(-s, -s * 0.4, s * 2, s * 0.8);
+    ctx.restore();
+  }
+}
+
+renderHistory();
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
