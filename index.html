@@ -35,9 +35,10 @@
     -webkit-mask: radial-gradient(ellipse at 50% 40%, #000 30%, rgba(0,0,0,.35) 90%);
             mask: radial-gradient(ellipse at 50% 40%, #000 30%, rgba(0,0,0,.35) 90%);
   }
-  .wrap { position: relative; z-index: 1; width: min(1240px, 100%); margin: 0 auto; padding: 22px clamp(14px, 3vw, 44px) 40px; }
+  :root { --pad: clamp(14px, 3vw, 44px); }
+  .wrap { position: relative; z-index: 1; width: min(1240px, 100%); margin: 0 auto; padding: 22px var(--pad) 40px; }
 
-  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; }
   .logo {
     font-family: "Monoton", cursive; font-size: clamp(40px, 6vw, 76px); line-height: 1; color: #ffd6f1; letter-spacing: .05em;
     text-shadow: 0 0 6px var(--pink), 0 0 18px var(--pink), 0 0 40px var(--pink), 0 0 80px var(--pink);
@@ -45,7 +46,7 @@
   }
   @keyframes buzz { 0%, 91%, 93%, 96%, 100% { opacity: 1 } 92%, 95% { opacity: .35 } }
   .count { margin-top: 10px; font-size: clamp(20px, 2.2vw, 30px); letter-spacing: .12em; color: #b9fbff; text-shadow: 0 0 10px var(--cyan); }
-  .tools { position: relative; display: flex; align-items: stretch; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+  .tools { position: relative; display: flex; align-items: stretch; gap: 14px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
   .maxbox {
     display: flex; align-items: center; gap: 10px; padding: 0 10px 0 14px; border-radius: 10px;
     border: 2px solid var(--cyan); color: #b9fbff; font-size: 22px; letter-spacing: .2em;
@@ -76,7 +77,8 @@
     height: clamp(340px, 50vh, 500px);
   }
   .drum-slot { height: 100%; }
-  #fx { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); pointer-events: none; z-index: 3; }
+  /* 演出用の描画面。左右は画面の端まで（はみ出して横スクロールが出ないように） */
+  #fx { position: absolute; top: -40px; left: calc(var(--pad) * -1); width: calc(100% + var(--pad) * 2); height: calc(100% + 80px); pointer-events: none; z-index: 3; }
 
   .marquee {
     position: relative; height: 88%; border-radius: 28px; background: #14070f;
@@ -267,28 +269,50 @@ const E = J.E;
 const MAX_LIMIT = 99;       // 設定できる最大値の上限
 let MAX = 75;               // 抽選する数字の範囲 1〜MAX（画面から変更できる）
 const KEY = 'bingo-draw-state-v1';
-let drawn = load();
+let drawn = [];
 
-function load() {
-  let list = [];
+/* 保存データの文字列 → { drawn, max }。壊れた値は捨てて、出た数字が範囲外にならないよう max を広げる */
+function parseState(raw) {
+  let list = [], max = 75;
   try {
-    const s = JSON.parse(localStorage.getItem(KEY));
+    const s = JSON.parse(raw);
     if (s) {
       const m = Number(s.max);
-      if (Number.isInteger(m) && m >= 1 && m <= MAX_LIMIT) MAX = m;
+      if (Number.isInteger(m) && m >= 1 && m <= MAX_LIMIT) max = m;
       if (Array.isArray(s.drawn)) {
         const seen = new Set();
         list = s.drawn.filter(n => Number.isInteger(n) && n >= 1 && n <= MAX_LIMIT && !seen.has(n) && seen.add(n));
       }
     }
   } catch (e) { /* 壊れたデータは無視 */ }
-  if (list.length) MAX = Math.max(MAX, ...list);   // 出た数字が範囲外にならないように
-  return list;
+  if (list.length) max = Math.max(max, ...list);
+  return { drawn: list, max };
 }
+/* 保存データが無い・読めない（プライベートモード等）ときは null */
+function readStorage() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw == null ? null : parseState(raw);
+  } catch (e) { return null; }
+}
+{ const st = readStorage(); if (st) { drawn = st.drawn; MAX = st.max; } }
+
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify({ drawn, max: MAX })); }
   catch (e) { console.warn('状態を保存できませんでした', e); }
 }
+/* 別のタブで進んだ内容を取り込む（同じ数字を二度引かないため）。演出中は触らない */
+function syncFromStorage() {
+  if (anim) return false;
+  const st = readStorage();
+  if (!st) return false;
+  const same = st.max === MAX && st.drawn.length === drawn.length && st.drawn.every((n, i) => n === drawn[i]);
+  if (same) return false;
+  drawn = st.drawn; MAX = st.max;
+  renderHistory();
+  return true;
+}
+window.addEventListener('storage', e => { if (e.key === KEY || e.key === null) syncFromStorage(); });
 function remaining() {
   const used = new Set(drawn), out = [];
   for (let n = 1; n <= MAX; n++) if (!used.has(n)) out.push(n);
@@ -298,10 +322,12 @@ function remaining() {
 function pickNumber() {
   const rest = remaining();
   if (!rest.length) return null;
+  const cr = typeof crypto !== 'undefined' && crypto && typeof crypto.getRandomValues === 'function' ? crypto : null;
+  if (!cr) return rest[Math.floor(Math.random() * rest.length)];   // 古い環境向けの代替
   const buf = new Uint32Array(1);
   const limit = Math.floor(4294967296 / rest.length) * rest.length;
   let v;
-  do { crypto.getRandomValues(buf); v = buf[0]; } while (v >= limit);
+  do { cr.getRandomValues(buf); v = buf[0]; } while (v >= limit);
   return rest[v % rest.length];
 }
 
@@ -391,16 +417,19 @@ document.addEventListener('keydown', e => {
     e.preventDefault(); startDraw();
   }
 });
-$('reset').addEventListener('click', () => dlg.showModal());
-$('cancel').addEventListener('click', () => dlg.close());
-$('ok').addEventListener('click', () => {
-  dlg.close();
+function doReset() {
   anim = null;
   marquee.classList.remove('fast');
   drawn = [];
   save();
   renderHistory();
+}
+$('reset').addEventListener('click', () => {
+  if (typeof dlg.showModal === 'function') dlg.showModal();
+  else if (confirm('これまでの抽選結果をすべて消去して、最初からやり直します。\nこの操作は取り消せません。')) doReset();   // <dialog> 非対応の古い環境
 });
+$('cancel').addEventListener('click', () => dlg.close());
+$('ok').addEventListener('click', () => { dlg.close(); doReset(); });
 
 /* ============================================================
    演出（canvas）
@@ -422,7 +451,9 @@ let anim = null;
 let drumAngle = 0;
 
 function startDraw() {
-  if (anim || drawn.length >= MAX) return;
+  if (anim) return;
+  syncFromStorage();                        // 別タブで先に引かれていたら、その内容を反映してから引く
+  if (drawn.length >= MAX) return;
   const num = pickNumber();
   if (num == null) return;
   const prev = drawn.length ? drawn[drawn.length - 1] : null;
@@ -534,7 +565,9 @@ function burst(L, a, q) {
     ctx.lineWidth = 5 * (1 - qq) + 1;
     const s = 1 + E.outExpo(qq) * (0.06 + k * 0.05);
     ctx.beginPath();
-    ctx.roundRect(L.mx - L.mw / 2 * s, L.my - L.mh / 2 * s, L.mw * s, L.mh * s, 30 * s);
+    const bx = L.mx - L.mw / 2 * s, by = L.my - L.mh / 2 * s, bw = L.mw * s, bh = L.mh * s;
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(bx, by, bw, bh, 30 * s);
+    else ctx.rect(bx, by, bw, bh);          // 古い Safari 等: 角丸なしで代替
     ctx.stroke();
     ctx.restore();
   }
