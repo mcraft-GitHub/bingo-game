@@ -45,6 +45,20 @@
   }
   @keyframes buzz { 0%, 91%, 93%, 96%, 100% { opacity: 1 } 92%, 95% { opacity: .35 } }
   .count { margin-top: 10px; font-size: clamp(20px, 2.2vw, 30px); letter-spacing: .12em; color: #b9fbff; text-shadow: 0 0 10px var(--cyan); }
+  .tools { position: relative; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+  .maxbox {
+    display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 14px; border-radius: 10px;
+    border: 2px solid var(--cyan); color: #b9fbff; font-size: 22px; letter-spacing: .2em;
+    box-shadow: 0 0 12px var(--cyan), inset 0 0 10px rgba(0, 229, 255, .35); text-shadow: 0 0 8px var(--cyan);
+  }
+  .maxbox input {
+    width: 3.1ch; font: inherit; font-size: 26px; letter-spacing: 0; text-align: center; color: #fff; background: rgba(0, 229, 255, .1);
+    border: none; border-bottom: 2px solid var(--cyan); outline: none; padding: 2px 0 0; -moz-appearance: textfield; appearance: textfield;
+  }
+  .maxbox input::-webkit-outer-spin-button, .maxbox input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .maxbox input:focus { background: rgba(0, 229, 255, .25); }
+  .maxbox input:disabled { opacity: .4; }
+  .maxnote { position: absolute; right: 0; top: calc(100% + 8px); white-space: nowrap; font-family: "M PLUS 1p", sans-serif; font-size: 12px; letter-spacing: .05em; color: var(--yellow); text-shadow: 0 0 8px #ffaa00; }
   .reset {
     font: inherit; font-size: 22px; letter-spacing: .2em; color: #ff8a8a; background: transparent; cursor: pointer;
     border: 2px solid var(--red); border-radius: 10px; padding: 6px 16px 3px;
@@ -156,7 +170,14 @@
       <div class="logo">BINGO</div>
       <div class="count" id="count">BALL 0 / 75</div>
     </div>
-    <button class="reset" id="reset" type="button">RESET</button>
+    <div class="tools">
+      <label class="maxbox" title="抽選する数字の最大値（1〜この数字）">
+        <span>MAX</span>
+        <input id="max" type="number" inputmode="numeric" min="1" max="99" step="1" value="75" aria-label="抽選する数字の最大値">
+      </label>
+      <button class="reset" id="reset" type="button">RESET</button>
+      <div class="maxnote" id="maxNote" role="status"></div>
+    </div>
   </header>
 
   <div class="stage" id="stage">
@@ -241,22 +262,29 @@ const E = J.E;
 /* ============================================================
    状態（localStorage に保存）
    ============================================================ */
-const MAX = 75;
+const MAX_LIMIT = 99;       // 設定できる最大値の上限
+let MAX = 75;               // 抽選する数字の範囲 1〜MAX（画面から変更できる）
 const KEY = 'bingo-draw-state-v1';
 let drawn = load();
 
 function load() {
+  let list = [];
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.drawn)) {
-      const seen = new Set();
-      return s.drawn.filter(n => Number.isInteger(n) && n >= 1 && n <= MAX && !seen.has(n) && seen.add(n));
+    if (s) {
+      const m = Number(s.max);
+      if (Number.isInteger(m) && m >= 1 && m <= MAX_LIMIT) MAX = m;
+      if (Array.isArray(s.drawn)) {
+        const seen = new Set();
+        list = s.drawn.filter(n => Number.isInteger(n) && n >= 1 && n <= MAX_LIMIT && !seen.has(n) && seen.add(n));
+      }
     }
   } catch (e) { /* 壊れたデータは無視 */ }
-  return [];
+  if (list.length) MAX = Math.max(MAX, ...list);   // 出た数字が範囲外にならないように
+  return list;
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ drawn })); }
+  try { localStorage.setItem(KEY, JSON.stringify({ drawn, max: MAX })); }
   catch (e) { console.warn('状態を保存できませんでした', e); }
 }
 function remaining() {
@@ -286,6 +314,7 @@ const letterOf = n => 'BINGO'[colIdx(n)];
    ============================================================ */
 const $ = id => document.getElementById(id);
 const spinBtn = $('spin'), historyEl = $('history'), countEl = $('count'), dlg = $('confirm');
+const maxInput = $('max'), maxNote = $('maxNote');
 const marquee = $('marquee'), numEl = $('num'), letterEl = $('letter'), luckyEl = $('lucky');
 
 function renderHistory(newest) {
@@ -300,6 +329,9 @@ function renderHistory(newest) {
     historyEl.appendChild(d);
   });
   countEl.textContent = `BALL ${drawn.length} / ${MAX}`;
+  maxInput.value = MAX;
+  maxInput.min = Math.max(1, ...drawn);
+  maxInput.disabled = !!anim;
   spinBtn.disabled = !!anim || drawn.length >= MAX;
   spinBtn.innerHTML = drawn.length >= MAX ? 'COMPLETE<small>全て出ました</small>' : 'SPIN<small>抽選</small>';
 }
@@ -322,6 +354,28 @@ function setMarquee(n, opt = {}) {
   luckyEl.style.opacity = opt.lucky ?? 1;
   marquee.style.setProperty('--glow', (opt.glow ?? 1).toFixed(3));
 }
+
+/* 最大値の変更：出た数字より小さくはできない（範囲は 出た最大の数字〜99） */
+let noteTimer = 0;
+function showNote(msg) {
+  maxNote.textContent = msg;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { maxNote.textContent = ''; }, 3000);
+}
+function applyMax() {
+  if (anim) return;
+  const floor = Math.max(1, ...drawn);
+  let v = Math.round(Number(maxInput.value));
+  if (!Number.isFinite(v) || maxInput.value === '') v = MAX;
+  if (v < floor) { v = floor; showNote(drawn.length ? `すでに ${floor} が出ているため、${floor} より小さくできません` : '1 以上にしてください'); }
+  if (v > MAX_LIMIT) { v = MAX_LIMIT; showNote(`${MAX_LIMIT} までです`); }
+  const changed = v !== MAX;
+  MAX = v;
+  if (changed) save();
+  renderHistory();
+}
+maxInput.addEventListener('change', applyMax);
+maxInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); applyMax(); maxInput.blur(); } e.stopPropagation(); });
 
 spinBtn.addEventListener('click', startDraw);
 document.addEventListener('keydown', e => {
