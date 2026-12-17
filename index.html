@@ -45,9 +45,9 @@
   }
   @keyframes buzz { 0%, 91%, 93%, 96%, 100% { opacity: 1 } 92%, 95% { opacity: .35 } }
   .count { margin-top: 10px; font-size: clamp(20px, 2.2vw, 30px); letter-spacing: .12em; color: #b9fbff; text-shadow: 0 0 10px var(--cyan); }
-  .tools { position: relative; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+  .tools { position: relative; display: flex; align-items: stretch; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
   .maxbox {
-    display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 14px; border-radius: 10px;
+    display: flex; align-items: center; gap: 10px; padding: 0 10px 0 14px; border-radius: 10px;
     border: 2px solid var(--cyan); color: #b9fbff; font-size: 22px; letter-spacing: .2em;
     box-shadow: 0 0 12px var(--cyan), inset 0 0 10px rgba(0, 229, 255, .35); text-shadow: 0 0 8px var(--cyan);
   }
@@ -57,7 +57,9 @@
   }
   .maxbox input::-webkit-outer-spin-button, .maxbox input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
   .maxbox input:focus { background: rgba(0, 229, 255, .25); }
-  .maxbox input:disabled { opacity: .4; }
+  .maxbox input:disabled { opacity: 1; color: #b9fbff; border-bottom-color: transparent; background: transparent; cursor: not-allowed; }
+  .maxbox.locked { border-color: #2c6f78; box-shadow: none; text-shadow: none; color: #5aa9b3; cursor: not-allowed; }
+  .maxbox.locked input:disabled { color: #5aa9b3; }
   .maxnote { position: absolute; right: 0; top: calc(100% + 8px); white-space: nowrap; font-family: "M PLUS 1p", sans-serif; font-size: 12px; letter-spacing: .05em; color: var(--yellow); text-shadow: 0 0 8px #ffaa00; }
   .reset {
     font: inherit; font-size: 22px; letter-spacing: .2em; color: #ff8a8a; background: transparent; cursor: pointer;
@@ -171,7 +173,7 @@
       <div class="count" id="count">BALL 0 / 75</div>
     </div>
     <div class="tools">
-      <label class="maxbox" title="抽選する数字の最大値（1〜この数字）">
+      <label class="maxbox" id="maxBox" title="抽選する数字の最大値（1〜この数字）">
         <span>MAX</span>
         <input id="max" type="number" inputmode="numeric" min="1" max="99" step="1" value="75" aria-label="抽選する数字の最大値">
       </label>
@@ -314,7 +316,7 @@ const letterOf = n => 'BINGO'[colIdx(n)];
    ============================================================ */
 const $ = id => document.getElementById(id);
 const spinBtn = $('spin'), historyEl = $('history'), countEl = $('count'), dlg = $('confirm');
-const maxInput = $('max'), maxNote = $('maxNote');
+const maxBox = $('maxBox'), maxInput = $('max'), maxNote = $('maxNote');
 const marquee = $('marquee'), numEl = $('num'), letterEl = $('letter'), luckyEl = $('lucky');
 
 function renderHistory(newest) {
@@ -330,8 +332,10 @@ function renderHistory(newest) {
   });
   countEl.textContent = `BALL ${drawn.length} / ${MAX}`;
   maxInput.value = MAX;
-  maxInput.min = Math.max(1, ...drawn);
-  maxInput.disabled = !!anim;
+  const locked = !!anim || drawn.length > 0;       // 1球目を引いたら、リセットするまで変更不可
+  maxInput.disabled = locked;
+  maxBox.classList.toggle('locked', locked);
+  maxBox.title = locked ? '最大値は最初の1球を引く前だけ変更できます（リセットで変更可能）' : '抽選する数字の最大値（1〜この数字）';
   spinBtn.disabled = !!anim || drawn.length >= MAX;
   spinBtn.innerHTML = drawn.length >= MAX ? 'COMPLETE<small>全て出ました</small>' : 'SPIN<small>抽選</small>';
 }
@@ -355,7 +359,7 @@ function setMarquee(n, opt = {}) {
   marquee.style.setProperty('--glow', (opt.glow ?? 1).toFixed(3));
 }
 
-/* 最大値の変更：出た数字より小さくはできない（範囲は 出た最大の数字〜99） */
+/* 最大値の変更：最初の1球を引く前だけ（範囲は 1〜99） */
 let noteTimer = 0;
 function showNote(msg) {
   maxNote.textContent = msg;
@@ -363,11 +367,10 @@ function showNote(msg) {
   noteTimer = setTimeout(() => { maxNote.textContent = ''; }, 3000);
 }
 function applyMax() {
-  if (anim) return;
-  const floor = Math.max(1, ...drawn);
+  if (anim || drawn.length) { renderHistory(); return; }
   let v = Math.round(Number(maxInput.value));
   if (!Number.isFinite(v) || maxInput.value === '') v = MAX;
-  if (v < floor) { v = floor; showNote(drawn.length ? `すでに ${floor} が出ているため、${floor} より小さくできません` : '1 以上にしてください'); }
+  if (v < 1) { v = 1; showNote('1 以上にしてください'); }
   if (v > MAX_LIMIT) { v = MAX_LIMIT; showNote(`${MAX_LIMIT} までです`); }
   const changed = v !== MAX;
   MAX = v;
